@@ -1,0 +1,7 @@
+services:
+  tests:
+    build: .
+    volumes:
+      - .:/work
+    working_dir: /work
+    command: ["pytest"]

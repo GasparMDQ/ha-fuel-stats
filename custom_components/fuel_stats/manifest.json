@@ -1,0 +1,13 @@
+{
+  "domain": "fuel_stats",
+  "name": "Fuel Stats",
+  "codeowners": ["@GasparMDQ"],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/GasparMDQ/ha-fuel-stats",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/GasparMDQ/ha-fuel-stats/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

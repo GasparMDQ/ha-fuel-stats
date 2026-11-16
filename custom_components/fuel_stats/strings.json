@@ -1,0 +1,216 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to fuel-stats",
+        "description": "Enter the address of your fuel-stats web app and the account to use.",
+        "data": {
+          "url": "URL",
+          "email": "Email",
+          "password": "Password"
+        },
+        "data_description": {
+          "url": "Base address of the web app, e.g. https://fuel.example.com"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in to fuel-stats again",
+        "description": "The credentials for {url} stopped working.",
+        "data": {
+          "email": "Email",
+          "password": "Password"
+        }
+      },
+      "reconfigure": {
+        "title": "Change the web app address",
+        "data": {
+          "url": "URL"
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "Enter a full http(s) address.",
+      "invalid_auth": "Invalid email or password.",
+      "cannot_connect": "Cannot reach the web app.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This account is already configured.",
+      "reauth_successful": "Re-authentication was successful.",
+      "reconfigure_successful": "Reconfiguration was successful.",
+      "wrong_account": "These credentials belong to a different account."
+    }
+  },
+  "config_subentries": {
+    "charging_profile": {
+      "initiate_flow": {
+        "user": "Add charging profile"
+      },
+      "entry_type": "Charging profile",
+      "step": {
+        "user": {
+          "title": "Choose the car",
+          "data": {
+            "car_id": "Car"
+          }
+        },
+        "plan": {
+          "title": "Choose the energy plan",
+          "description": "Car: {car}",
+          "data": {
+            "energy_schema_id": "Energy plan",
+            "name": "Profile name",
+            "location": "Default location"
+          },
+          "data_description": {
+            "name": "Leave empty to use \"<car> – <plan>\"."
+          }
+        },
+        "reconfigure": {
+          "title": "Edit charging profile",
+          "data": {
+            "name": "Profile name",
+            "location": "Default location"
+          }
+        }
+      },
+      "abort": {
+        "already_configured": "This car and energy plan combination already has a profile.",
+        "entry_not_loaded": "The fuel-stats account is not loaded.",
+        "cannot_connect": "Cannot reach the web app.",
+        "no_electric_cars": "The account has no electric cars.",
+        "no_energy_plans": "No energy plans are available for this car.",
+        "reconfigure_successful": "Profile updated."
+      }
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_odometer": {
+        "name": "Last odometer"
+      },
+      "off_peak_start": {
+        "name": "Off-peak start"
+      },
+      "off_peak_end": {
+        "name": "Off-peak end"
+      },
+      "pending_sessions": {
+        "name": "Pending sessions",
+        "state_attributes": {
+          "rejected": {
+            "name": "Rejected"
+          },
+          "last_error": {
+            "name": "Last error"
+          }
+        }
+      },
+      "last_sync": {
+        "name": "Last sync"
+      }
+    }
+  },
+  "exceptions": {
+    "missing_fields": {
+      "message": "Missing session fields: {fields}."
+    },
+    "session_other_profile": {
+      "message": "Session {session_id} belongs to a different profile."
+    },
+    "unknown_session": {
+      "message": "Session {session_id} has never been sent."
+    },
+    "profile_removed": {
+      "message": "The profile of session {session_id} no longer exists."
+    },
+    "unknown_profile": {
+      "message": "{profile} is not a fuel-stats charging profile."
+    },
+    "rejected": {
+      "message": "fuel-stats rejected the session: {error}"
+    },
+    "cannot_read_odometer": {
+      "message": "Could not read the odometer: {error}"
+    },
+    "reloading": {
+      "message": "Fuel Stats is reloading; try again in a moment."
+    }
+  },
+  "services": {
+    "create_charge_session": {
+      "name": "Create charge session",
+      "description": "Send a charging session to fuel-stats. Re-sending the same session ID updates the existing entry; an incomplete manual entry for the same car and day is completed instead of creating a new one. Unreachable web app: the session is queued and retried.",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Charging profile (car + energy plan) to use."
+        },
+        "session_id": {
+          "name": "Session ID",
+          "description": "Unique ID of this charging session on the Home Assistant side."
+        },
+        "charge_start": {
+          "name": "Charge start",
+          "description": "When charging started."
+        },
+        "charge_end": {
+          "name": "Charge end",
+          "description": "When charging last stopped."
+        },
+        "kwh": {
+          "name": "Energy",
+          "description": "Energy delivered in kWh."
+        },
+        "odometer": {
+          "name": "Odometer",
+          "description": "Odometer reading in km at the start of the session."
+        },
+        "location": {
+          "name": "Location",
+          "description": "Overrides the profile's default location."
+        }
+      }
+    },
+    "update_charge_session": {
+      "name": "Update charge session",
+      "description": "Correct fields of a session that was already sent (or queued).",
+      "fields": {
+        "session_id": {
+          "name": "Session ID",
+          "description": "Session to update."
+        },
+        "charge_start": {
+          "name": "Charge start",
+          "description": "When charging started."
+        },
+        "charge_end": {
+          "name": "Charge end",
+          "description": "When charging last stopped."
+        },
+        "kwh": {
+          "name": "Energy",
+          "description": "Energy delivered in kWh."
+        },
+        "odometer": {
+          "name": "Odometer",
+          "description": "Odometer reading in km."
+        },
+        "location": {
+          "name": "Location",
+          "description": "Charging location."
+        }
+      }
+    },
+    "get_last_odometer": {
+      "name": "Get last odometer",
+      "description": "Read the car's highest recorded odometer from fuel-stats (live).",
+      "fields": {
+        "profile": {
+          "name": "Profile",
+          "description": "Charging profile whose car to read."
+        }
+      }
+    }
+  }
+}

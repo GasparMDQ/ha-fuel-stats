@@ -1,0 +1,2 @@
+# Pinned to the newest test framework release (bundles homeassistant==2026.10.4).
+pytest-homeassistant-custom-component==0.13.375
