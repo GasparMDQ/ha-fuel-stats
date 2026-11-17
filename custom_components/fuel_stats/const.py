@@ -17,8 +17,6 @@ DEFAULT_LOCATION: Final = "Home"
 
 UPDATE_INTERVAL: Final = timedelta(minutes=30)
 
-# Access tokens live 30 min; refresh this long before they expire.
-TOKEN_REFRESH_MARGIN: Final = 300
 REQUEST_TIMEOUT: Final = 30
 
 # Retry delays (seconds) for sessions that could not be synced; the last value repeats.

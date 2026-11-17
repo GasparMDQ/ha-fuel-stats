@@ -31,15 +31,22 @@ restart.
 
 ## Configuration
 
-1. *Settings → Devices & services → Add integration → Fuel Stats*.
-2. Enter the web app URL (e.g. `https://fuel.example.com`), your email and your password.
-3. On the integration page, choose **Add charging profile**. Pick an electric car and an energy plan;
+1. In the web app, open your profile page → **API tokens** and create a token (fuel-stats v0.3.0 or
+   later). Pick an expiry (`30d`, `90d`, `1y` or `never`) and copy the value (`fst_...`); it is shown
+   only once.
+2. *Settings → Devices & services → Add integration → Fuel Stats*.
+3. Enter the web app URL (e.g. `https://fuel.example.com`) and the API token.
+4. On the integration page, choose **Add charging profile**. Pick an electric car and an energy plan;
    the car's default plan is preselected. Optionally set a name and a default location (default
    `Home`).
 
-The integration stores the email and password to obtain access tokens. The web app's tokens expire
-after 30 minutes and are refreshed automatically. If the credentials stop working, Home Assistant
-asks you to sign in again.
+The integration stores only the URL and the API token; it never sees your password. If the token is
+revoked or expires, Home Assistant asks for a new one (*Repairs* / the integration page); sessions
+recorded in the meantime are queued and sent once the new token is in. To move to another URL or
+token, use **Reconfigure** on the integration.
+
+Upgrading from a version that used email and password: the stored password is removed on the first
+start and Home Assistant asks for an API token. Profiles, devices and entities are kept.
 
 ## Entities (per profile)
 

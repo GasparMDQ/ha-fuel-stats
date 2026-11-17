@@ -7,7 +7,7 @@ from typing import Any
 from unittest.mock import patch
 
 from homeassistant.config_entries import ConfigSubentryData
-from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, CONF_URL
+from homeassistant.const import CONF_API_TOKEN, CONF_URL
 from homeassistant.core import HomeAssistant
 import pytest
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -26,6 +26,7 @@ from custom_components.fuel_stats.const import (
 )
 
 URL = "https://fuel.example.com"
+TOKEN = "fst_good-token"
 PROFILE_ID = "profile-leaf-home"
 
 CARS = [
@@ -82,15 +83,14 @@ class FakeFuelStats:
 
     instances: list[FakeFuelStats] = []
 
-    def __init__(self, session: Any, url: str, email: str, password: str) -> None:
+    def __init__(self, session: Any, url: str, token: str) -> None:
         self.base_url = url.rstrip("/")
-        self.email = email
-        self.password = password
+        self.token = token
         self.cars = copy.deepcopy(CARS)
         self.schemas = copy.deepcopy(SCHEMAS)
         self.entries: list[dict[str, Any]] = []
         self.fail_with: Exception | None = None
-        self.valid_password = "secret"
+        self.valid_token = TOKEN
         self.calls: list[tuple[str, Any]] = []
         self.omit_create_id = False
         FakeFuelStats.instances.append(self)
@@ -98,15 +98,12 @@ class FakeFuelStats:
     def _check(self) -> None:
         if self.fail_with is not None:
             raise self.fail_with
-
-    async def async_login(self) -> None:
-        self._check()
-        if self.password != self.valid_password:
-            raise FuelStatsAuthError("bad credentials")
+        if self.token != self.valid_token:
+            raise FuelStatsAuthError("Invalid API token")
 
     async def async_get_me(self) -> dict[str, Any]:
         self._check()
-        return {"id": "user-1", "email": self.email}
+        return {"id": "user-1", "email": "me@example.com"}
 
     async def async_get_cars(self) -> list[dict[str, Any]]:
         self._check()
@@ -211,7 +208,8 @@ def config_entry() -> MockConfigEntry:
         domain=DOMAIN,
         title="me@example.com @ fuel.example.com",
         unique_id="user-1",
-        data={CONF_URL: URL, CONF_EMAIL: "me@example.com", CONF_PASSWORD: "secret"},
+        version=2,
+        data={CONF_URL: URL, CONF_API_TOKEN: TOKEN},
         subentries_data=[
             ConfigSubentryData(
                 data={

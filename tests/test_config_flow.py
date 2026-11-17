@@ -2,8 +2,19 @@
 
 from __future__ import annotations
 
-from homeassistant.config_entries import SOURCE_USER, ConfigSubentryFlow
-from homeassistant.const import CONF_EMAIL, CONF_NAME, CONF_PASSWORD, CONF_URL
+from homeassistant.config_entries import (
+    SOURCE_REAUTH,
+    SOURCE_USER,
+    ConfigEntryState,
+    ConfigSubentryFlow,
+)
+from homeassistant.const import (
+    CONF_API_TOKEN,
+    CONF_EMAIL,
+    CONF_NAME,
+    CONF_PASSWORD,
+    CONF_URL,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry
@@ -16,7 +27,7 @@ from custom_components.fuel_stats.const import (
     SUBENTRY_TYPE_PROFILE,
 )
 
-from .conftest import URL, unreachable
+from .conftest import TOKEN, URL, unreachable
 
 
 async def _start(hass: HomeAssistant):
@@ -29,53 +40,43 @@ async def test_user_flow_creates_entry(hass: HomeAssistant, fake_api) -> None:
     result = await _start(hass)
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {CONF_URL: f"{URL}/", CONF_EMAIL: "me@example.com", CONF_PASSWORD: "secret"},
+        result["flow_id"], {CONF_URL: f"{URL}/", CONF_API_TOKEN: f"  {TOKEN} "}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"] == {
-        CONF_URL: URL,
-        CONF_EMAIL: "me@example.com",
-        CONF_PASSWORD: "secret",
-    }
+    assert result["title"] == "me@example.com @ fuel.example.com"
+    assert result["data"] == {CONF_URL: URL, CONF_API_TOKEN: TOKEN}
     assert result["result"].unique_id == "user-1"
+    assert result["result"].version == 2
 
 
 async def test_user_flow_errors(hass: HomeAssistant, fake_api) -> None:
     result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {
-            CONF_URL: "fuel.example.com",
-            CONF_EMAIL: "me@example.com",
-            CONF_PASSWORD: "secret",
-        },
+        result["flow_id"], {CONF_URL: "fuel.example.com", CONF_API_TOKEN: TOKEN}
     )
     assert result["errors"] == {CONF_URL: "invalid_url"}
 
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {CONF_URL: URL, CONF_EMAIL: "me@example.com", CONF_PASSWORD: "wrong"},
+        result["flow_id"], {CONF_URL: URL, CONF_API_TOKEN: "fst_wrong"}
     )
     assert result["errors"] == {"base": "invalid_auth"}
 
 
 async def test_user_flow_cannot_connect(hass: HomeAssistant, fake_api) -> None:
-    original = fake_api.async_login
+    original = fake_api.async_get_me
 
     async def failing(self):
         raise unreachable()
 
-    fake_api.async_login = failing
+    fake_api.async_get_me = failing
     try:
         result = await _start(hass)
         result = await hass.config_entries.flow.async_configure(
-            result["flow_id"],
-            {CONF_URL: URL, CONF_EMAIL: "me@example.com", CONF_PASSWORD: "secret"},
+            result["flow_id"], {CONF_URL: URL, CONF_API_TOKEN: TOKEN}
         )
         assert result["errors"] == {"base": "cannot_connect"}
     finally:
-        fake_api.async_login = original
+        fake_api.async_get_me = original
 
 
 async def test_duplicate_account_aborts(
@@ -84,23 +85,42 @@ async def test_duplicate_account_aborts(
     config_entry.add_to_hass(hass)
     result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {CONF_URL: URL, CONF_EMAIL: "me@example.com", CONF_PASSWORD: "secret"},
+        result["flow_id"], {CONF_URL: URL, CONF_API_TOKEN: TOKEN}
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "already_configured"
 
 
-async def test_reauth_updates_password(
+async def test_reauth_replaces_token(
     hass: HomeAssistant, setup_entry: MockConfigEntry
 ) -> None:
     result = await setup_entry.start_reauth_flow(hass)
     assert result["step_id"] == "reauth_confirm"
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {CONF_EMAIL: "me@example.com", CONF_PASSWORD: "secret"}
+        result["flow_id"], {CONF_API_TOKEN: "fst_wrong"}
+    )
+    assert result["errors"] == {"base": "invalid_auth"}
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_TOKEN: TOKEN}
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reauth_successful"
+    assert setup_entry.data == {CONF_URL: URL, CONF_API_TOKEN: TOKEN}
+
+
+async def test_reauth_with_same_token_reloads(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    old_client = setup_entry.runtime_data.client
+    result = await setup_entry.start_reauth_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_API_TOKEN: TOKEN}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert setup_entry.state is ConfigEntryState.LOADED
+    assert setup_entry.runtime_data.client is not old_client
 
 
 async def test_reconfigure_changes_url(
@@ -112,7 +132,47 @@ async def test_reconfigure_changes_url(
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
-    assert setup_entry.data[CONF_URL] == URL
+    assert setup_entry.data == {CONF_URL: URL, CONF_API_TOKEN: TOKEN}
+
+
+async def test_reconfigure_with_new_token(
+    hass: HomeAssistant, setup_entry: MockConfigEntry
+) -> None:
+    result = await setup_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_URL: URL, CONF_API_TOKEN: "fst_wrong"}
+    )
+    assert result["errors"] == {"base": "invalid_auth"}
+    assert setup_entry.data[CONF_API_TOKEN] == TOKEN
+
+
+async def test_v1_entry_drops_password_and_asks_for_token(
+    hass: HomeAssistant, fake_api, config_entry: MockConfigEntry
+) -> None:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title=config_entry.title,
+        unique_id=config_entry.unique_id,
+        version=1,
+        data={CONF_URL: URL, CONF_EMAIL: "me@example.com", CONF_PASSWORD: "secret"},
+    )
+    entry.add_to_hass(hass)
+    assert not await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    assert entry.version == 2
+    assert entry.data == {CONF_URL: URL}
+    assert entry.state is ConfigEntryState.SETUP_ERROR
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [f["context"]["source"] for f in flows] == [SOURCE_REAUTH]
+
+    result = await hass.config_entries.flow.async_configure(
+        flows[0]["flow_id"], {CONF_API_TOKEN: TOKEN}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reauth_successful"
+    assert entry.data == {CONF_URL: URL, CONF_API_TOKEN: TOKEN}
+    assert entry.state is ConfigEntryState.LOADED
 
 
 async def test_reconfigure_to_another_url(
@@ -136,6 +196,7 @@ async def test_add_profile_subentry(
     entry = MockConfigEntry(
         domain=DOMAIN,
         unique_id=config_entry.unique_id,
+        version=2,
         data=dict(config_entry.data),
     )
     entry.add_to_hass(hass)

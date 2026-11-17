@@ -16,7 +16,7 @@ from homeassistant.config_entries import (
     ConfigSubentryFlow,
     SubentryFlowResult,
 )
-from homeassistant.const import CONF_EMAIL, CONF_NAME, CONF_PASSWORD, CONF_URL
+from homeassistant.const import CONF_API_TOKEN, CONF_NAME, CONF_URL
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
@@ -57,8 +57,13 @@ def _valid_url(url: str) -> bool:
     return parsed.scheme in ("http", "https") and bool(parsed.netloc)
 
 
+def _token_selector() -> TextSelector:
+    return TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+
+
 class FuelStatsConfigFlow(ConfigFlow, domain=DOMAIN):
-    VERSION = 1
+    # v2: API token instead of email/password (see async_migrate_entry).
+    VERSION = 2
 
     @classmethod
     @callback
@@ -68,16 +73,13 @@ class FuelStatsConfigFlow(ConfigFlow, domain=DOMAIN):
         return {SUBENTRY_TYPE_PROFILE: ChargingProfileSubentryFlow}
 
     async def _async_validate(
-        self, url: str, email: str, password: str
+        self, url: str, token: str
     ) -> tuple[dict[str, Any] | None, dict[str, str]]:
         errors: dict[str, str] = {}
         if not _valid_url(url):
             return None, {CONF_URL: "invalid_url"}
-        client = FuelStatsClient(
-            async_get_clientsession(self.hass), url, email, password
-        )
+        client = FuelStatsClient(async_get_clientsession(self.hass), url, token)
         try:
-            await client.async_login()
             return await client.async_get_me(), errors
         except FuelStatsAuthError:
             errors["base"] = "invalid_auth"
@@ -88,25 +90,37 @@ class FuelStatsConfigFlow(ConfigFlow, domain=DOMAIN):
             errors["base"] = "unknown"
         return None, errors
 
+    def _async_save_and_abort(
+        self, entry: ConfigEntry, data: dict[str, Any], reason: str
+    ) -> ConfigFlowResult:
+        """Store new data and get the entry running with it.
+
+        A changed, loaded entry is reloaded once by its update listener. Otherwise
+        schedule the reload here: an entry whose setup failed (no token after the v1
+        migration) has no listener, and re-entering the same token after a rejection
+        changes nothing but must still rebuild the client.
+        """
+        has_listener = bool(entry.update_listeners)
+        changed = self.hass.config_entries.async_update_entry(entry, data=data)
+        if not (changed and has_listener):
+            self.hass.config_entries.async_schedule_reload(entry.entry_id)
+        return self.async_abort(reason=reason)
+
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
             url = _normalize_url(user_input[CONF_URL])
-            me, errors = await self._async_validate(
-                url, user_input[CONF_EMAIL], user_input[CONF_PASSWORD]
-            )
+            token = user_input[CONF_API_TOKEN].strip()
+            me, errors = await self._async_validate(url, token)
             if me is not None:
                 await self.async_set_unique_id(str(me["id"]))
                 self._abort_if_unique_id_configured()
+                account = me.get("email") or str(me["id"])
                 return self.async_create_entry(
-                    title=f"{user_input[CONF_EMAIL]} @ {urlparse(url).netloc}",
-                    data={
-                        CONF_URL: url,
-                        CONF_EMAIL: user_input[CONF_EMAIL],
-                        CONF_PASSWORD: user_input[CONF_PASSWORD],
-                    },
+                    title=f"{account} @ {urlparse(url).netloc}",
+                    data={CONF_URL: url, CONF_API_TOKEN: token},
                 )
         return self.async_show_form(
             step_id="user",
@@ -116,15 +130,10 @@ class FuelStatsConfigFlow(ConfigFlow, domain=DOMAIN):
                         vol.Required(CONF_URL): TextSelector(
                             TextSelectorConfig(type=TextSelectorType.URL)
                         ),
-                        vol.Required(CONF_EMAIL): TextSelector(
-                            TextSelectorConfig(type=TextSelectorType.EMAIL)
-                        ),
-                        vol.Required(CONF_PASSWORD): TextSelector(
-                            TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                        ),
+                        vol.Required(CONF_API_TOKEN): _token_selector(),
                     }
                 ),
-                user_input,
+                {CONF_URL: user_input[CONF_URL]} if user_input else None,
             ),
             errors=errors,
         )
@@ -140,34 +149,19 @@ class FuelStatsConfigFlow(ConfigFlow, domain=DOMAIN):
         entry = self._get_reauth_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
-            me, errors = await self._async_validate(
-                entry.data[CONF_URL], user_input[CONF_EMAIL], user_input[CONF_PASSWORD]
-            )
+            token = user_input[CONF_API_TOKEN].strip()
+            me, errors = await self._async_validate(entry.data[CONF_URL], token)
             if me is not None:
                 await self.async_set_unique_id(str(me["id"]))
                 self._abort_if_unique_id_mismatch(reason="wrong_account")
-                # The update listener reloads the entry once.
-                self.hass.config_entries.async_update_entry(
+                return self._async_save_and_abort(
                     entry,
-                    data={
-                        **entry.data,
-                        CONF_EMAIL: user_input[CONF_EMAIL],
-                        CONF_PASSWORD: user_input[CONF_PASSWORD],
-                    },
+                    {CONF_URL: entry.data[CONF_URL], CONF_API_TOKEN: token},
+                    "reauth_successful",
                 )
-                return self.async_abort(reason="reauth_successful")
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(
-                        CONF_EMAIL, default=entry.data[CONF_EMAIL]
-                    ): TextSelector(TextSelectorConfig(type=TextSelectorType.EMAIL)),
-                    vol.Required(CONF_PASSWORD): TextSelector(
-                        TextSelectorConfig(type=TextSelectorType.PASSWORD)
-                    ),
-                }
-            ),
+            data_schema=vol.Schema({vol.Required(CONF_API_TOKEN): _token_selector()}),
             description_placeholders={"url": entry.data[CONF_URL]},
             errors=errors,
         )
@@ -175,27 +169,31 @@ class FuelStatsConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
+        """Change the URL; optionally replace the token at the same time."""
         entry = self._get_reconfigure_entry()
         errors: dict[str, str] = {}
         if user_input is not None:
             url = _normalize_url(user_input[CONF_URL])
-            me, errors = await self._async_validate(
-                url, entry.data[CONF_EMAIL], entry.data[CONF_PASSWORD]
+            token = (user_input.get(CONF_API_TOKEN) or "").strip() or entry.data.get(
+                CONF_API_TOKEN, ""
             )
+            me, errors = await self._async_validate(url, token)
             if me is not None:
                 await self.async_set_unique_id(str(me["id"]))
                 self._abort_if_unique_id_mismatch(reason="wrong_account")
-                self.hass.config_entries.async_update_entry(
-                    entry, data={**entry.data, CONF_URL: url}
+                return self._async_save_and_abort(
+                    entry,
+                    {CONF_URL: url, CONF_API_TOKEN: token},
+                    "reconfigure_successful",
                 )
-                return self.async_abort(reason="reconfigure_successful")
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=vol.Schema(
                 {
                     vol.Required(CONF_URL, default=entry.data[CONF_URL]): TextSelector(
                         TextSelectorConfig(type=TextSelectorType.URL)
-                    )
+                    ),
+                    vol.Optional(CONF_API_TOKEN): _token_selector(),
                 }
             ),
             errors=errors,

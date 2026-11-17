@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
-import logging
-import time
 from typing import Any
 
 import aiohttp
 
-from .const import REQUEST_TIMEOUT, TOKEN_REFRESH_MARGIN
-
-_LOGGER = logging.getLogger(__name__)
+from .const import REQUEST_TIMEOUT
 
 
 class FuelStatsError(Exception):
@@ -19,7 +14,7 @@ class FuelStatsError(Exception):
 
 
 class FuelStatsAuthError(FuelStatsError):
-    """Credentials were rejected."""
+    """The API token was rejected (unknown, revoked, expired or malformed)."""
 
 
 class FuelStatsConnectionError(FuelStatsError):
@@ -43,99 +38,39 @@ class FuelStatsApiError(FuelStatsError):
 class FuelStatsClient:
     """Minimal client covering what the integration needs.
 
-    Auth: POST /api/login returns a 30-minute JWT and a refresh token that rotates on every
-    use. The client refreshes shortly before expiry and falls back to a fresh login with the
-    stored credentials. Token values are never logged.
+    Auth: a personal access token (``fst_...``) created on the web app's profile page, sent
+    as a Bearer token. No login or refresh. The token value is never logged.
     """
 
-    def __init__(
-        self, session: aiohttp.ClientSession, url: str, email: str, password: str
-    ) -> None:
+    def __init__(self, session: aiohttp.ClientSession, url: str, token: str) -> None:
         self._session = session
         self._base = url.rstrip("/")
-        self._email = email
-        self._password = password
-        self._token: str | None = None
-        self._refresh_token: str | None = None
-        self._expires_at = 0.0
-        self._auth_lock = asyncio.Lock()
-        # Set once a login with the stored credentials is rejected. Further calls fail
-        # without touching the network, so retries can't hit the login throttle. A
+        self._token = token
+        # Set once the web app rejects the token. Further calls fail without touching the
+        # network, so retries can't hit the failed-token throttle (20/min per IP). A
         # reauth rebuilds the client.
-        self.credentials_invalid = False
+        self.token_invalid = False
 
     @property
     def base_url(self) -> str:
         return self._base
 
-    # --- auth -----------------------------------------------------------------------
-
-    async def async_login(self) -> None:
-        """Log in with email/password and store the tokens."""
-        if self.credentials_invalid:
-            raise FuelStatsAuthError("Stored credentials were rejected")
-        try:
-            data = await self._raw_request(
-                "POST",
-                "/api/login",
-                json={"email": self._email, "password": self._password},
-                auth_endpoint=True,
-            )
-        except FuelStatsAuthError:
-            self.credentials_invalid = True
-            raise
-        self._store_tokens(data)
-
-    async def _async_refresh(self) -> None:
-        data = await self._raw_request(
-            "POST",
-            "/api/refresh",
-            json={"refresh_token": self._refresh_token},
-            auth_endpoint=True,
-        )
-        self._store_tokens(data)
-
-    def _store_tokens(self, data: Any) -> None:
-        token = data.get("token") if isinstance(data, dict) else None
-        if not token:
-            raise FuelStatsAuthError("Login response did not contain a token")
-        self._token = token
-        self._refresh_token = data.get("refresh_token")
-        expires_in = int(data.get("expires_in") or 1800)
-        self._expires_at = time.monotonic() + expires_in
-
-    async def _async_ensure_token(self, force: bool = False) -> None:
-        async with self._auth_lock:
-            if (
-                not force
-                and self._token
-                and time.monotonic() < self._expires_at - TOKEN_REFRESH_MARGIN
-            ):
-                return
-            if self._refresh_token:
-                try:
-                    await self._async_refresh()
-                    return
-                except FuelStatsAuthError:
-                    _LOGGER.debug("Refresh token rejected; logging in again")
-                    self._refresh_token = None
-            await self.async_login()
-
     # --- transport --------------------------------------------------------------------
 
-    async def _raw_request(
+    async def _request(
         self,
         method: str,
         path: str,
         *,
         json: Any = None,
         params: dict[str, Any] | None = None,
-        token: str | None = None,
-        auth_endpoint: bool = False,
     ) -> Any:
-        headers = {"Accept": "application/json"}
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
+        if self.token_invalid:
+            raise FuelStatsAuthError("The stored API token was rejected")
+        headers = {
+            "Accept": "application/json",
+            "Authorization": f"Bearer {self._token}",
+        }
         try:
             async with self._session.request(
                 method,
@@ -161,33 +96,14 @@ class FuelStatsClient:
         if isinstance(body, dict):
             message = str(body.get("error") or body.get("message") or "")
             details = body.get("details") or body.get("errors")
-        if status == 401 or (auth_endpoint and status in (400, 403)):
+        if status == 401:
+            self.token_invalid = True
             raise FuelStatsAuthError(message or "Unauthorized")
         if status == 429:
             raise FuelStatsRateLimitError(message or "Rate limited")
         if status >= 500:
             raise FuelStatsConnectionError(f"Server error {status}: {message}")
         raise FuelStatsApiError(status, message or "Request rejected", details)
-
-    async def _request(
-        self,
-        method: str,
-        path: str,
-        *,
-        json: Any = None,
-        params: dict[str, Any] | None = None,
-    ) -> Any:
-        await self._async_ensure_token()
-        try:
-            return await self._raw_request(
-                method, path, json=json, params=params, token=self._token
-            )
-        except FuelStatsAuthError:
-            # Token may have been revoked server-side: get a new one once and retry.
-            await self._async_ensure_token(force=True)
-            return await self._raw_request(
-                method, path, json=json, params=params, token=self._token
-            )
 
     # --- endpoints --------------------------------------------------------------------
 

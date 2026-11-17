@@ -3,34 +3,40 @@
     "step": {
       "user": {
         "title": "Connect to fuel-stats",
-        "description": "Enter the address of your fuel-stats web app and the account to use.",
+        "description": "Enter the address of your fuel-stats web app and an API token. Create the token on the web app's profile page under \"API tokens\"; it is shown only once.",
         "data": {
           "url": "URL",
-          "email": "Email",
-          "password": "Password"
+          "api_token": "API token"
         },
         "data_description": {
-          "url": "Base address of the web app, e.g. https://fuel.example.com"
+          "url": "Base address of the web app, e.g. https://fuel.example.com",
+          "api_token": "Starts with fst_"
         }
       },
       "reauth_confirm": {
-        "title": "Sign in to fuel-stats again",
-        "description": "The credentials for {url} stopped working.",
+        "title": "New API token for fuel-stats",
+        "description": "The API token for {url} was rejected (revoked or expired). Create a new one on the web app's profile page under \"API tokens\".",
         "data": {
-          "email": "Email",
-          "password": "Password"
+          "api_token": "API token"
+        },
+        "data_description": {
+          "api_token": "Starts with fst_"
         }
       },
       "reconfigure": {
-        "title": "Change the web app address",
+        "title": "Change the web app address or token",
         "data": {
-          "url": "URL"
+          "url": "URL",
+          "api_token": "API token"
+        },
+        "data_description": {
+          "api_token": "Leave empty to keep the current token"
         }
       }
     },
     "error": {
       "invalid_url": "Enter a full http(s) address.",
-      "invalid_auth": "Invalid email or password.",
+      "invalid_auth": "The web app rejected the API token (unknown, revoked or expired).",
       "cannot_connect": "Cannot reach the web app.",
       "unknown": "Unexpected error."
     },
@@ -38,7 +44,7 @@
       "already_configured": "This account is already configured.",
       "reauth_successful": "Re-authentication was successful.",
       "reconfigure_successful": "Reconfiguration was successful.",
-      "wrong_account": "These credentials belong to a different account."
+      "wrong_account": "This token belongs to a different account."
     }
   },
   "config_subentries": {
