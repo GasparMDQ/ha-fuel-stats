@@ -63,7 +63,7 @@
             "location": "Default location"
           },
           "data_description": {
-            "name": "Leave empty to use \"<car> – <plan>\"."
+            "name": "Leave empty to name it after the car and the plan, e.g. \"Nissan Leaf – Home plan\"."
           }
         },
         "reconfigure": {

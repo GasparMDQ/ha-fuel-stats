@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 import logging
+import re
 from typing import Any
 from urllib.parse import urlparse
 
@@ -267,7 +268,10 @@ class ChargingProfileSubentryFlow(ConfigSubentryFlow):
             return self.async_abort(reason="cannot_connect")
         if not schemas:
             return self.async_abort(reason="no_energy_plans")
+        # The car-scoped listing appends " (Owner)" / " (Yours)"; keep it in the
+        # dropdown (it tells shared plans apart) but not in the profile name.
         names = {s["id"]: s.get("name") or s["id"] for s in schemas}
+        clean = {sid: re.sub(r" \((Owner|Yours)\)$", "", n) for sid, n in names.items()}
         car_label = (
             self._car.get("displayName") or self._car.get("name") or self._car_id
         )
@@ -278,7 +282,7 @@ class ChargingProfileSubentryFlow(ConfigSubentryFlow):
             for subentry in self._get_entry().subentries.values():
                 if subentry.unique_id == unique_id:
                     return self.async_abort(reason="already_configured")
-            title = user_input.get(CONF_NAME) or f"{car_label} – {names[schema_id]}"
+            title = user_input.get(CONF_NAME) or f"{car_label} – {clean[schema_id]}"
             return self.async_create_entry(
                 title=title,
                 unique_id=unique_id,

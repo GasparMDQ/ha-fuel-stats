@@ -160,7 +160,7 @@ async def test_add_profile_subentry(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     subentry = next(iter(entry.subentries.values()))
-    assert subentry.title == "Nissan Leaf – Home plan (Owner)"
+    assert subentry.title == "Nissan Leaf – Home plan"
     assert subentry.unique_id == "car-leaf|plan-home"
     assert subentry.data == {
         CONF_CAR_ID: "car-leaf",
