@@ -19,9 +19,9 @@ your energy plan's tariff periods.
 
 ## Installation
 
-### HACS (custom repository)
+### Marketplace (custom repository)
 
-1. HACS → ⋮ → *Custom repositories* → add this repository as an *Integration*.
+1. Settings → Marketplace → ⋮ → *Custom repositories* → add this repository as an *Integration*.
 2. Install **Fuel Stats** and restart Home Assistant.
 
 ### Manual
